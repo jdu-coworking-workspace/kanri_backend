@@ -6,9 +6,12 @@ from uuid import UUID
 from fastapi import HTTPException, status
 
 # pyrefly: ignore [missing-import]
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from src.models.project import Project, ProjectStatus
+from src.models.project_member import ProjectMember
 from src.models.student import Student
 from src.models.user import User
 from src.models.work_report import DailyReport, MonthlyReport, ReportStatus, ReportType
@@ -20,7 +23,6 @@ from src.schemas.work_report import (
 )
 from src.services.student_service import StudentService
 
-MAX_REPORTS_PER_MONTH = 2
 MAX_DAY_MINUTES = 9 * 60  # bir kunlik maksimum ish vaqti (9 soat)
 
 
@@ -142,7 +144,9 @@ def report_progress(days, report_type, year: int, month: int) -> dict:
         return {
             "day_count": calendar_days,
             "entry_count": len(entries),
-            "filled_days": sum(1 for day in entries if day_is_complete(day, report_type)),
+            "filled_days": sum(
+                1 for day in entries if day_is_complete(day, report_type)
+            ),
         }
     return {
         "day_count": calendar_days,
@@ -187,6 +191,7 @@ def serialize_report(report: MonthlyReport) -> dict:
     return {
         "id": str(report.id),
         "title": report.title,
+        "project_id": str(report.project_id) if report.project_id else None,
         "report_type": rtype.value,
         "condition_1_label": report.condition_1_label,
         "condition_2_label": report.condition_2_label,
@@ -269,6 +274,7 @@ def serialize_own_summary(report: MonthlyReport) -> dict:
     return {
         "id": str(report.id),
         "title": report.title,
+        "project_id": str(report.project_id) if report.project_id else None,
         "report_type": rtype.value,
         "year": report.year,
         "month": report.month,
@@ -285,6 +291,7 @@ def serialize_own_summary(report: MonthlyReport) -> dict:
         "reviewed_at": _iso(report.reviewed_at),
         "updated_at": _iso(report.updated_at),
     }
+
 
 def serialize_search_item(
     student: Student,
@@ -329,7 +336,9 @@ def serialize_search_item(
         "total_minutes": int(total_minutes or 0),
         "filled_days": int(filled_days or 0),
         "day_count": day_count,
-        "entry_count": int(output_entries or 0) if rtype is ReportType.OUTPUT else day_count,
+        "entry_count": (
+            int(output_entries or 0) if rtype is ReportType.OUTPUT else day_count
+        ),
         "stipend_amount": report.stipend_amount,
         "submitted_at": _iso(report.submitted_at),
         "reviewed_at": _iso(report.reviewed_at),
@@ -337,6 +346,7 @@ def serialize_search_item(
         # draft qatorni ochib bo'lmaydi (REPORT_DRAFT_HIDDEN), frontend "Ochish" ni yashiradi
         "can_open": status_value != ReportStatus.DRAFT.value,
     }
+
 
 def notify_report_decision(
     email: str, year: int, month: int, decision: str, note: str | None
@@ -363,29 +373,31 @@ class WorkReportService:
         payload: MonthlyReportCreateIn,
     ) -> MonthlyReport:
         assert_not_future(year, month)
-        count = WorkReportRepository.count_for_student_period(
-            db, student.id, year, month
-        )
-        if count >= MAX_REPORTS_PER_MONTH:
+
+        # 1) student shu loyihada aktiv a'zomi?
+        projects = WorkReportService.list_active_projects(db, student.id)
+        project = next((p for p in projects if p.id == payload.project_id), None)
+        if project is None:
             _error(
-                status.HTTP_400_BAD_REQUEST,
-                "REPORT_LIMIT_REACHED",
-                f"Bir oyda ko'pi bilan {MAX_REPORTS_PER_MONTH} ta hisobot yaratish mumkin",
+                status.HTTP_403_FORBIDDEN,
+                "REPORT_PROJECT_FORBIDDEN",
+                "Siz bu loyihada qatnashmaysiz yoki loyiha aktiv emas",
             )
-        if WorkReportRepository.get_for_student_period_type(
-            db, student.id, year, month, payload.report_type
+        if WorkReportService.get_for_student_period_project(
+            db, student.id, year, month, project.id
         ):
             _error(
                 status.HTTP_409_CONFLICT,
-                "REPORT_TYPE_EXISTS",
-                f"Bu oyda {payload.report_type.value} turidagi hisobot allaqachon mavjud",
+                "REPORT_PROJECT_EXISTS",
+                "Bu loyiha uchun shu oyda hisobot allaqachon mavjud",
             )
+
         is_output = payload.report_type is ReportType.OUTPUT
         report = MonthlyReport(
             student_id=student.id,
-            title=payload.title,
+            project_id=project.id,
+            title=project.name,  # avtomatik, studentdan olinmaydi
             report_type=payload.report_type,
-            # Default label saqlanmaydi: frontend uni joriy tilga tarjima qiladi.
             condition_1_label=_blank(payload.condition_1_label) if is_output else None,
             condition_2_label=_blank(payload.condition_2_label) if is_output else None,
             year=year,
@@ -408,8 +420,8 @@ class WorkReportService:
         except IntegrityError:
             _error(
                 status.HTTP_409_CONFLICT,
-                "REPORT_TITLE_EXISTS",
-                "Bu oyda shu nomli hisobot allaqachon mavjud",
+                "REPORT_PROJECT_EXISTS",
+                "Bu loyiha uchun shu oyda hisobot allaqachon mavjud",
             )
 
         db.commit()
@@ -431,23 +443,31 @@ class WorkReportService:
         student = StudentService.get_own_profile(db, user)
         today = date.today()
         reports = WorkReportRepository.list_for_student(db, student.id)
-        current_count = sum(
-            1 for r in reports if r.year == today.year and r.month == today.month
-        )
-        current_types = {
-            r.report_type.value
+
+        current_by_project = {
+            r.project_id: r
             for r in reports
-            if r.year == today.year and r.month == today.month
+            if r.year == today.year and r.month == today.month and r.project_id
         }
+        projects = WorkReportService.list_active_projects(db, student.id)
+        available_projects = [
+            {
+                "id": str(p.id),
+                "name": p.name,
+                "has_report": p.id in current_by_project,
+                "report_id": (
+                    str(current_by_project[p.id].id)
+                    if p.id in current_by_project
+                    else None
+                ),
+            }
+            for p in projects
+        ]
         return {
             "current_year": today.year,
             "current_month": today.month,
-            "can_add_current": current_count < MAX_REPORTS_PER_MONTH,
-            "available_report_types": [
-                report_type.value
-                for report_type in ReportType
-                if report_type.value not in current_types
-            ],
+            "can_add_current": any(not p["has_report"] for p in available_projects),
+            "available_projects": available_projects,
             "items": [serialize_own_summary(report) for report in reports],
         }
 
@@ -478,8 +498,6 @@ class WorkReportService:
                 "Sana shu oyga tegishli emas",
             )
 
-        if _blank(payload.title):
-            report.title = _blank(payload.title)
         if output:
             # None = o'zgartirilmaydi, bo'sh string = tozalash (frontend tarjimaga fallback qiladi).
             if payload.condition_1_label is not None:
@@ -549,8 +567,8 @@ class WorkReportService:
             db.rollback()
             _error(
                 status.HTTP_409_CONFLICT,
-                "REPORT_TITLE_EXISTS",
-                "Bu oyda shu nomli hisobot allaqachon mavjud",
+                "REPORT_PROJECT_EXISTS",
+                "Bu loyiha uchun shu oyda hisobot allaqachon mavjud",
             )
         return serialize_report(WorkReportService._load(db, report.id))
 
@@ -559,8 +577,6 @@ class WorkReportService:
         report = WorkReportService._own(db, user, report_id)
         WorkReportService._ensure_editable(report)
         rtype = ReportType.parse(report.report_type)
-
-
 
         days = {day.work_date: day for day in report.days}
         if rtype is ReportType.OUTPUT:
@@ -622,7 +638,7 @@ class WorkReportService:
                 for student, report in rows
             ],
         }
-    
+
     @staticmethod
     def _check_filters(
         statuses: list[str], report_types: list[str], attention: str | None
@@ -638,8 +654,12 @@ class WorkReportService:
         only_not_created = bool(statuses) and set(statuses) == {"not_created"}
         wants_report = any(t != "none" for t in report_types) or attention is not None
         only_none_type = bool(report_types) and set(report_types) == {"none"}
-        wants_real_status = any(s != "not_created" for s in statuses) or attention is not None
-        if (only_not_created and wants_report) or (only_none_type and wants_real_status):
+        wants_real_status = (
+            any(s != "not_created" for s in statuses) or attention is not None
+        )
+        if (only_not_created and wants_report) or (
+            only_none_type and wants_real_status
+        ):
             _error(
                 status.HTTP_400_BAD_REQUEST,
                 "REPORT_FILTER_CONFLICT",
@@ -812,3 +832,30 @@ class WorkReportService:
                 "REPORT_LOCKED",
                 "Yuborilgan hisobotni tahrirlash mumkin emas",
             )
+
+    @staticmethod
+    def list_active_projects(db: Session, student_id: UUID) -> list[Project]:
+        stmt = (
+            select(Project)
+            .join(ProjectMember, ProjectMember.project_id == Project.id)
+            .where(
+                ProjectMember.student_id == student_id,
+                ProjectMember.left_at.is_(None),
+                Project.status.notin_([ProjectStatus.DONE, ProjectStatus.CANCELLED]),
+            )
+            .order_by(Project.name)
+        )
+        return list(db.scalars(stmt).all())
+
+    @staticmethod
+    def get_for_student_period_project(
+        db: Session, student_id: UUID, year: int, month: int, project_id: UUID
+    ) -> MonthlyReport | None:
+        return db.scalar(
+            select(MonthlyReport).where(
+                MonthlyReport.student_id == student_id,
+                MonthlyReport.year == year,
+                MonthlyReport.month == month,
+                MonthlyReport.project_id == project_id,
+            )
+        )

@@ -96,10 +96,10 @@ class MonthlyReport(Base, TimeStampsMixin):
     __table_args__ = (
         UniqueConstraint(
             "student_id",
+            "project_id",
             "year",
             "month",
-            "title",
-            name="uq_monthly_reports_student_period_title",
+            name="uq_monthly_reports_student_project_period",
         ),
         CheckConstraint("month >= 1 AND month <= 12", name="ck_monthly_reports_month"),
         Index("ix_monthly_reports_student_period", "student_id", "year", "month"),
@@ -158,7 +158,13 @@ class MonthlyReport(Base, TimeStampsMixin):
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
-
+    project_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    project = relationship("Project")
     student = relationship("Student")
     days = relationship(
         "DailyReport",

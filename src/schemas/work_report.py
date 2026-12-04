@@ -1,5 +1,6 @@
 from datetime import date, time
 from typing import Optional
+from uuid import UUID
 
 # pyrefly: ignore [missing-import]
 from pydantic import BaseModel, Field, field_validator
@@ -43,15 +44,16 @@ class ReportReviewIn(BaseModel):
 
 
 class MonthlyReportCreateIn(BaseModel):
-    title: str = Field(..., min_length=1, max_length=255)
-    report_type: ReportType = ReportType.HOURLY
-    condition_1_label: Optional[str] = Field(None, max_length=100)
-    condition_2_label: Optional[str] = Field(None, max_length=100)
+    # title yo'q: serverda project.name dan olinadi
+    project_id: UUID
+    report_type: ReportType
+    condition_1_label: str | None = Field(default=None, max_length=100)
+    condition_2_label: str | None = Field(default=None, max_length=100)
 
-    @field_validator("title")
+    @field_validator("report_type", mode="before")
     @classmethod
-    def strip_title(cls, v: str) -> str:
-        v = v.strip()
-        if not v:
-            raise ValueError("Nom bo'sh bo'lmasligi kerak")
-        return v
+    def _parse_type(cls, v):
+        parsed = ReportType.try_parse(v)
+        if parsed is None:
+            raise ValueError("report_type must be 'hourly' or 'output'")
+        return parsed
