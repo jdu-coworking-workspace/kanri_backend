@@ -151,6 +151,18 @@ class TestLogin:
             json={"email": "admin@test.com", "password": "secret123"},
         )
         assert "access_token" in resp.cookies
+        cookie = resp.headers["set-cookie"].lower()
+        assert "httponly" in cookie
+        assert "samesite=lax" in cookie
+
+    def test_login_cookie_secure_in_production(self, client, admin_user, monkeypatch):
+        monkeypatch.setattr("src.api.v1.auth.settings.APP_ENV", "production")
+        monkeypatch.setattr("src.api.v1.auth.settings.COOKIE_SECURE", None)
+        resp = client.post(
+            "/api/v1/auth/login",
+            json={"email": "admin@test.com", "password": "secret123"},
+        )
+        assert "secure" in resp.headers["set-cookie"].lower()
 
     def test_login_token_not_in_body(self, client, admin_user):
         """Token body'da qaytarilmaydi (xavfsizlik)."""

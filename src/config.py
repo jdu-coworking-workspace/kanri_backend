@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     COOKIE_SECURE: Optional[bool] = None
     COOKIE_SAMESITE: Literal["lax", "strict", "none"] = "lax"
     CORS_ORIGIN: str
+    API_DOCS_ENABLED: bool = False
 
     # Storage mode: "local" yoki "production"
     S3_MODE: Literal["local", "production"] = "local"
