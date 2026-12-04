@@ -519,15 +519,26 @@ Cron ga qo'ying va nusxani S3 ga yuboring. Avatarlar S3 da bo'lgani uchun
 ularni alohida saqlash shart emas, lekin bucket uchun versioning yoqish
 mumkin.
 
-## G4. `/docs` bu arxitekturada yopiq
+## G4. Production API hujjatlari
 
-Swagger `/docs` da, `/api/` ostida emas. Nginx `/` ni Next.js ga beradi,
-shuning uchun 404 qaytadi. Kerak bo'lsa tunnel:
+FastAPI Swagger, ReDoc va OpenAPI endpointlari productionda
+`API_DOCS_ENABLED=false` (default) sabab o'chirilgan. Nginx ham bu endpointlarni
+proksi qilmaydi. Lokal developmentda docs kerak bo'lsa `.env` ga
+`API_DOCS_ENABLED=true` qo'shing. Production diagnostikasi uchun vaqtincha
+yoqish o'rniga lokal/staging muhitdan foydalaning.
+
+Backend porti faqat `127.0.0.1` da tinglaydi. Zarurat tug'ilsa, admin
+SSH tunnel orqali backendning lokal xizmatiga ulanadi:
 
 ```bash
 ssh -i ~/.ssh/kanri.pem -L 8000:127.0.0.1:8000 ubuntu@ELASTIC_IP
 # http://127.0.0.1:8000/docs
 ```
+
+HTTP so'rovlari Nginx orqali HTTPS'ga yo'naltiriladi. TLS server blockida
+`Strict-Transport-Security: max-age=31536000` yuboriladi; HSTS'ni HTTP blockga
+qo'shmang. `includeSubDomains` va preload alohida domenlar to'liq HTTPS
+tekshirilmaguncha yoqilmaydi.
 
 ---
 

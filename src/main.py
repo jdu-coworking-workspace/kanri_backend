@@ -14,7 +14,10 @@ from src.utils.s3 import ensure_anonymous_avatar
 app = FastAPI(
     title="Cowork Management API",
     description="Backend for managing projects and students",
-    version="1.0.0"
+    version="1.0.0",
+    docs_url="/docs" if settings.API_DOCS_ENABLED else None,
+    redoc_url="/redoc" if settings.API_DOCS_ENABLED else None,
+    openapi_url="/openapi.json" if settings.API_DOCS_ENABLED else None,
 )
 
 app.add_middleware(
