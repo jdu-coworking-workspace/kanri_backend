@@ -62,11 +62,27 @@ def _payload(year, month, complete=True):
 
 
 @pytest.fixture
-def linked_student(test_db, student_user, sample_student) -> Student:
+def linked_student(
+    test_db, student_user, sample_student, sample_project
+) -> Student:
+    from src.models.project import Project
+    from src.models.project_member import ProjectMember
+
     sample_student.user_id = student_user.id
+    test_db.add(
+        ProjectMember(
+            project_id=sample_project.id,
+            student_id=sample_student.id,
+        )
+    )
     test_db.commit()
     test_db.refresh(sample_student)
     return sample_student
+
+
+@pytest.fixture
+def report_project(sample_project):
+    return sample_project
 
 
 class TestWorkReports:
@@ -138,7 +154,14 @@ class TestWorkReports:
         assert student_items[0]["title"] == "Selected project report"
 
     def test_student_submits_and_admin_reviews(
-        self, client, linked_student, student_cookie, staff_cookie, admin_cookie, capsys
+        self,
+        client,
+        linked_student,
+        report_project,
+        student_cookie,
+        staff_cookie,
+        admin_cookie,
+        capsys,
     ):
         today = date.today()
         year, month = today.year, today.month
@@ -154,7 +177,7 @@ class TestWorkReports:
 
         created = client.post(
             "/api/v1/reports/me",
-            json={"title": "Test monthly report"},
+            json={"project_id": str(report_project.id), "report_type": "hourly"},
         )
         assert created.status_code == 200, created.text
         body = created.json()["data"]
@@ -167,7 +190,7 @@ class TestWorkReports:
         assert body["student_code"] == linked_student.student_code
         assert client.post(
             "/api/v1/reports/me",
-            json={"title": "Another monthly report"},
+            json={"project_id": str(report_project.id), "report_type": "hourly"},
         ).status_code == 409
 
         _auth(client, admin_cookie)
@@ -273,7 +296,7 @@ class TestWorkReports:
         assert own_item["status"] == "rejected"
         assert own_item["editable"] is True
         assert own_item["review_note"] == "時間を確認してください"
-        assert own_list.json()["data"]["can_add_current"] is True
+        assert own_list.json()["data"]["can_add_current"] is False
 
         resubmit = client.post(f"/api/v1/reports/me/{report_id}/submit")
         assert resubmit.status_code == 200, resubmit.text
@@ -514,14 +537,17 @@ class TestOutputReport:
         return days
 
     def test_output_report_submits_without_filling_every_day(
-        self, client, linked_student, student_cookie, admin_cookie
+        self, client, linked_student, report_project, student_cookie, admin_cookie
     ):
         today = date.today()
         year, month = today.year, today.month
         _auth(client, student_cookie)
         created = client.post(
             "/api/v1/reports/me",
-            json={"title": "Output report", "report_type": "output"},
+            json={
+                "project_id": str(report_project.id),
+                "report_type": "output",
+            },
         )
         assert created.status_code == 200, created.text
         report_id = created.json()["data"]["id"]
@@ -568,14 +594,17 @@ class TestOutputReport:
         assert sheet["F7"].value == "deliverable"
 
     def test_output_report_requires_work_minutes_on_filled_days(
-        self, client, linked_student, student_cookie
+        self, client, linked_student, report_project, student_cookie
     ):
         today = date.today()
         year, month = today.year, today.month
         _auth(client, student_cookie)
         report_id = client.post(
             "/api/v1/reports/me",
-            json={"title": "Output report", "report_type": "output"},
+            json={
+                "project_id": str(report_project.id),
+                "report_type": "output",
+            },
         ).json()["data"]["id"]
 
         days = self._output_days(year, month)
@@ -590,14 +619,17 @@ class TestOutputReport:
         assert denied.json()["detail"]["code"] == "REPORT_INCOMPLETE"
 
     def test_output_report_needs_at_least_one_entry(
-        self, client, linked_student, student_cookie
+        self, client, linked_student, report_project, student_cookie
     ):
         today = date.today()
         year, month = today.year, today.month
         _auth(client, student_cookie)
         report_id = client.post(
             "/api/v1/reports/me",
-            json={"title": "Output report", "report_type": "output"},
+            json={
+                "project_id": str(report_project.id),
+                "report_type": "output",
+            },
         ).json()["data"]["id"]
         assert client.put(
             f"/api/v1/reports/me/{report_id}",
@@ -608,13 +640,16 @@ class TestOutputReport:
         assert denied.json()["detail"]["code"] == "REPORT_INCOMPLETE"
 
     def test_output_report_keeps_condition_labels_null_for_translation(
-        self, client, linked_student, student_cookie
+        self, client, linked_student, report_project, student_cookie
     ):
         """Default labels must stay null so the UI can translate them."""
         _auth(client, student_cookie)
         created = client.post(
             "/api/v1/reports/me",
-            json={"title": "Output report", "report_type": "output"},
+            json={
+                "project_id": str(report_project.id),
+                "report_type": "output",
+            },
         )
         assert created.status_code == 200, created.text
         body = created.json()["data"]
@@ -650,14 +685,17 @@ class TestOutputReport:
         assert reset.json()["data"]["condition_2_label"] is None
 
     def test_output_report_rejects_values_above_backend_limits(
-        self, client, linked_student, student_cookie
+        self, client, linked_student, report_project, student_cookie
     ):
         today = date.today()
         year, month = today.year, today.month
         _auth(client, student_cookie)
         report_id = client.post(
             "/api/v1/reports/me",
-            json={"title": "Output report", "report_type": "output"},
+            json={
+                "project_id": str(report_project.id),
+                "report_type": "output",
+            },
         ).json()["data"]["id"]
 
         too_many_minutes = self._output_days(year, month)
@@ -675,14 +713,17 @@ class TestOutputReport:
         ).status_code == 422
 
     def test_memo_longer_than_2000_characters_is_rejected(
-        self, client, linked_student, student_cookie
+        self, client, linked_student, report_project, student_cookie
     ):
         today = date.today()
         year, month = today.year, today.month
         _auth(client, student_cookie)
         report_id = client.post(
             "/api/v1/reports/me",
-            json={"title": "Hourly report"},
+            json={
+                "project_id": str(report_project.id),
+                "report_type": "hourly",
+            },
         ).json()["data"]["id"]
 
         days = _month_days(year, month, complete=True)
