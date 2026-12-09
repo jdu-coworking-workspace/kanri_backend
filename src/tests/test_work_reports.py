@@ -70,6 +70,73 @@ def linked_student(test_db, student_user, sample_student) -> Student:
 
 
 class TestWorkReports:
+    def test_project_filter_only_returns_reports_for_selected_project(
+        self, client, admin_cookie, test_db, sample_student, sample_project, admin_user
+    ):
+        from datetime import date
+
+        from src.models.project import Project
+        from src.models.project_member import ProjectMember
+        from src.models.work_report import MonthlyReport, ReportStatus
+
+        other_project = Project(
+            name="Other Project",
+            start_date=date(2026, 1, 1),
+            status="active",
+            category="it",
+            created_by=admin_user.id,
+        )
+        test_db.add(other_project)
+        test_db.flush()
+        test_db.add_all(
+            [
+                ProjectMember(
+                    project_id=sample_project.id,
+                    student_id=sample_student.id,
+                ),
+                ProjectMember(
+                    project_id=other_project.id,
+                    student_id=sample_student.id,
+                ),
+                MonthlyReport(
+                    student_id=sample_student.id,
+                    project_id=sample_project.id,
+                    year=2026,
+                    month=12,
+                    title="Selected project report",
+                    status=ReportStatus.DRAFT,
+                ),
+                MonthlyReport(
+                    student_id=sample_student.id,
+                    project_id=other_project.id,
+                    year=2026,
+                    month=12,
+                    title="Other project report",
+                    status=ReportStatus.DRAFT,
+                ),
+            ]
+        )
+        test_db.commit()
+
+        _auth(client, admin_cookie)
+        response = client.get(
+            "/api/v1/reports",
+            params={
+                "year": 2026,
+                "month": 12,
+                "project_id": str(sample_project.id),
+            },
+        )
+
+        assert response.status_code == 200, response.text
+        items = response.json()["data"]["items"]
+        student_items = [
+            item for item in items if item["student_id"] == str(sample_student.id)
+        ]
+        assert len(student_items) == 1
+        assert student_items[0]["report_id"] is not None
+        assert student_items[0]["title"] == "Selected project report"
+
     def test_student_submits_and_admin_reviews(
         self, client, linked_student, student_cookie, staff_cookie, admin_cookie, capsys
     ):

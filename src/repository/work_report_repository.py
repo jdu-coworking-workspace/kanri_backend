@@ -210,6 +210,7 @@ class WorkReportRepository:
                         MonthlyReport.student_id == Student.id,
                         MonthlyReport.year == year,
                         MonthlyReport.month == month,
+                        *([MonthlyReport.project_id == project_id] if project_id else []),
                     ),
                 )
                 .outerjoin(day_stats, day_stats.c.report_id == MonthlyReport.id)

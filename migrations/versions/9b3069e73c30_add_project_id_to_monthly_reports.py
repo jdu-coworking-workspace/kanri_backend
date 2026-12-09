@@ -42,19 +42,9 @@ def upgrade() -> None:
         ["id"],
         ondelete="SET NULL",
     )
-    op.add_column(
-        "students",
-        sa.Column(
-            "is_first_login",
-            sa.Boolean(),
-            server_default=sa.text("true"),
-            nullable=False,
-        ),
-    )
 
 
 def downgrade() -> None:
-    op.drop_column("students", "is_first_login")
     # FK nomi bazada ikki xil bo'lishi mumkin (avtomatik yoki nomli), ikkalasini ham xavfsiz o'chiramiz
     op.execute(
         "ALTER TABLE monthly_reports DROP CONSTRAINT IF EXISTS monthly_reports_project_id_fkey"
