@@ -98,6 +98,19 @@ def client(test_db):
     app.dependency_overrides.clear()
 
 
+@pytest.fixture(autouse=True)
+def mock_ses_outbound_email(monkeypatch):
+    sent_emails = []
+
+    def record_email(**email):
+        sent_emails.append(email)
+        return "test-message-id"
+
+    monkeypatch.setattr("src.services.student_service.send_email", record_email)
+    monkeypatch.setattr("src.services.work_report_service.send_email", record_email)
+    return sent_emails
+
+
 # ─── User fixtures ────────────────────────────────────────────────────────────
 
 @pytest.fixture

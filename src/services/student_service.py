@@ -21,6 +21,7 @@ from src.schemas.student import (
 from src.utils.security import get_password_hash
 from src.utils.s3 import get_anonymous_avatar_url
 from src.utils.student_import import parse_student_file
+from src.utils.email_service import send_email
 
 ANONYMOUS_AVATAR_URL = get_anonymous_avatar_url()
 
@@ -116,9 +117,18 @@ class StudentService:
         return user, plain_password
 
     @staticmethod
-    def _notify_password(plain_password: str) -> None:
-        # SES keyinroq ulanadi. Hozircha parol logga chiqadi.
-        print("email jonatilindi", plain_password)
+    def _notify_password(email: str, full_name: str, plain_password: str) -> None:
+        send_email(
+            recipient=email,
+            subject="Kanri Coworking - login ma'lumotlari",
+            text=(
+                f"{full_name} 様\n\n"
+                "Kanri Coworking akkauntingiz yaratildi.\n"
+                f"Login email: {email}\n"
+                f"初期パスワード: {plain_password}\n"
+                "ログイン後、パスワードを変更してください。"
+            ),
+        )
 
     @staticmethod
     def create_student(db: Session, student_data: StudentCreateSchema) -> Student:
@@ -131,7 +141,7 @@ class StudentService:
         if not payload.get("avatar_url"):
             payload["avatar_url"] = ANONYMOUS_AVATAR_URL
         student = StudentRepository.create(db, payload)
-        StudentService._notify_password(plain_password)
+        StudentService._notify_password(user.email, user.full_name, plain_password)
         return student
 
     @staticmethod
@@ -211,7 +221,7 @@ class StudentService:
         }
 
         student = StudentRepository.create(db, new_data)
-        StudentService._notify_password(plain_password)
+        StudentService._notify_password(user.email, user.full_name, plain_password)
         return student
 
     @staticmethod
@@ -349,7 +359,7 @@ class StudentService:
 
         # 4-bosqich: bitta tranzaksiyada yaratish
         users: List[User] = []
-        passwords: List[str] = []
+        password_notifications: List[Tuple[str, str, str]] = []
         for _, data in to_create:
             plain_password = secrets.token_urlsafe(12)
             users.append(
@@ -360,7 +370,9 @@ class StudentService:
                     password_hash=get_password_hash(plain_password),
                 )
             )
-            passwords.append(plain_password)
+            password_notifications.append(
+                (data.email, data.full_name, plain_password)
+            )
 
         try:
             db.add_all(users)
@@ -394,9 +406,8 @@ class StudentService:
                 detail="Ma'lumotlar bazasida dublikat topildi, qayta urinib ko'ring",
             )
 
-        # Commit'dan keyin parollarni yuborish (SES ulanmaguncha logga chiqadi)
-        for plain_password in passwords:
-            StudentService._notify_password(plain_password)
+        for email, full_name, plain_password in password_notifications:
+            StudentService._notify_password(email, full_name, plain_password)
 
         return {
             "total": len(rows),
