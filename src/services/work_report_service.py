@@ -1,4 +1,5 @@
 import calendar
+import logging
 from datetime import date, datetime, time
 from uuid import UUID
 
@@ -23,6 +24,8 @@ from src.schemas.work_report import (
 )
 from src.services.student_service import StudentService
 from src.utils.email_service import send_email
+
+logger = logging.getLogger(__name__)
 
 MAX_DAY_MINUTES = 9 * 60  # bir kunlik maksimum ish vaqti (9 soat)
 
@@ -360,11 +363,14 @@ def notify_report_decision(
         f"{year}年{month}月分の作業報告は{decision_text}。\n"
         f"確認コメント: {note or 'なし'}"
     )
-    send_email(
-        recipient=email,
-        subject=f"{year}年{month}月分の作業報告について",
-        text=text,
-    )
+    try:
+        send_email(
+            recipient=email,
+            subject=f"{year}年{month}月分の作業報告について",
+            text=text,
+        )
+    except Exception:
+        logger.exception("Failed to send decision email to %s", email)
 
 
 class WorkReportService:

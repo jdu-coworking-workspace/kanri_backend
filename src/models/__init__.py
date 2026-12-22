@@ -11,6 +11,8 @@ from .project_member import ProjectMember
 from .project_history import ProjectHistory
 # pyrefly: ignore [missing-import]
 from .work_report import DailyReport, MonthlyReport
+# pyrefly: ignore [missing-import]
+from .email_log import EmailLog
 
 __all__ = [
     "Base",
@@ -21,4 +23,5 @@ __all__ = [
     "ProjectHistory",
     "MonthlyReport",
     "DailyReport",
+    "EmailLog",
 ]
