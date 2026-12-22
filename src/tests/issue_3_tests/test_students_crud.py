@@ -358,6 +358,29 @@ class TestCreateStudent:
         assert data["full_name"] == "Karimova Nilufar"
         assert "id" in data
 
+    def test_create_student_emails_usable_password(
+        self, client, admin_cookie, mock_ses_outbound_email, capsys
+    ):
+        client.cookies.set("access_token", admin_cookie)
+        response = client.post("/api/v1/students", json=make_student())
+
+        assert response.status_code == 201
+        assert len(mock_ses_outbound_email) == 1
+        email = mock_ses_outbound_email[0]
+        assert email["recipient"] == VALID_STUDENT["email"]
+        password_line = next(
+            line for line in email["text"].splitlines()
+            if line.startswith("初期パスワード: ")
+        )
+        password = password_line.removeprefix("初期パスワード: ")
+        login = client.post(
+            "/api/v1/auth/login",
+            json={"email": VALID_STUDENT["email"], "password": password},
+        )
+
+        assert login.status_code == 200
+        assert password not in capsys.readouterr().out
+
     def test_create_student_with_all_fields(self, client, admin_cookie):
         """Barcha maydonlar bilan yaratish."""
         client.cookies.set("access_token", admin_cookie)

@@ -22,6 +22,7 @@ from src.schemas.work_report import (
     ReportReviewIn,
 )
 from src.services.student_service import StudentService
+from src.utils.email_service import send_email
 
 MAX_DAY_MINUTES = 9 * 60  # bir kunlik maksimum ish vaqti (9 soat)
 
@@ -351,8 +352,19 @@ def serialize_search_item(
 def notify_report_decision(
     email: str, year: int, month: int, decision: str, note: str | None
 ) -> None:
-    """SES ulanmaguncha xat terminalga yoziladi."""
-    print("email jonatilindi", email, f"{year}-{month:02d}", decision, note or "")
+    decision_text = {
+        "accepted": "承認されました",
+        "rejected": "差し戻されました",
+    }.get(decision, decision)
+    text = (
+        f"{year}年{month}月分の作業報告は{decision_text}。\n"
+        f"確認コメント: {note or 'なし'}"
+    )
+    send_email(
+        recipient=email,
+        subject=f"{year}年{month}月分の作業報告について",
+        text=text,
+    )
 
 
 class WorkReportService:

@@ -161,7 +161,7 @@ class TestWorkReports:
         student_cookie,
         staff_cookie,
         admin_cookie,
-        capsys,
+        mock_ses_outbound_email,
     ):
         today = date.today()
         year, month = today.year, today.month
@@ -337,14 +337,17 @@ class TestWorkReports:
         assert sheet["I41"].value == 24000
         assert sheet["I47"].value == "承認"
 
-        mailed = capsys.readouterr().out
-        assert mailed.count("email jonatilindi") == 2
-        assert "nilufar@test.com" in mailed
-        assert f"{year}-{month:02d}" in mailed
-        assert "rejected" in mailed
-        assert "accepted" in mailed
-        assert "時間を確認してください" in mailed
-        assert "確認しました" in mailed
+        assert len(mock_ses_outbound_email) == 2
+        assert all(
+            message["recipient"] == "nilufar@test.com"
+            for message in mock_ses_outbound_email
+        )
+        message_texts = [message["text"] for message in mock_ses_outbound_email]
+        assert any(f"{year}年{month}月" in text for text in message_texts)
+        assert any("差し戻されました" in text for text in message_texts)
+        assert any("承認されました" in text for text in message_texts)
+        assert any("時間を確認してください" in text for text in message_texts)
+        assert any("確認しました" in text for text in message_texts)
 
     def test_future_month_and_other_roles_cannot_edit_own_report(
         self, client, linked_student, student_cookie, admin_cookie

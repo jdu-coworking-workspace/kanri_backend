@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     AWS_SECRET_ACCESS_KEY: str = ""
     AWS_REGION: str = "ap-northeast-1"
     AWS_S3_BUCKET_NAME: str = ""
+    EMAIL_FROM: str = "noreply@cowork.jdu.uz"
 
     class Config:
         env_file = ".env"

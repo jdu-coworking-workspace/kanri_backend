@@ -132,13 +132,19 @@ Yaratilgach role ichida Add permissions → Create inline policy → JSON:
       "Effect": "Allow",
       "Action": "s3:GetObject",
       "Resource": "arn:aws:s3:::kanri-cowork-media/deploy/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": "ses:SendEmail",
+      "Resource": "arn:aws:ses:ap-northeast-1:ACCOUNT_ID:identity/cowork.jdu.uz"
     }
   ]
 }
 ```
 
-Nomi: `kanri-s3-access`. Shu role bo'lgani uchun `.env` da AWS kaliti
-kerak emas.
+`ACCOUNT_ID` o'rniga AWS account ID ni yozing. Email yuborish uchun SES da
+`cowork.jdu.uz` identity verified bo'lishi kerak. Nomi: `kanri-s3-access`.
+Shu role bo'lgani uchun `.env` da AWS kaliti kerak emas.
 
 ## A4. Key pair
 
@@ -281,7 +287,8 @@ nano .env
 ```
 
 `.env` da to'ldiriladi: `DATABASE_URL` paroli, `JWT_SECRET_KEY`,
-`CORS_ORIGIN=https://DOMEN`, `AWS_S3_BUCKET_NAME`. `AWS_ACCESS_KEY_ID` va
+`CORS_ORIGIN=https://DOMEN`, `AWS_S3_BUCKET_NAME` va
+`EMAIL_FROM=noreply@cowork.jdu.uz`. `AWS_ACCESS_KEY_ID` va
 `AWS_SECRET_ACCESS_KEY` **bo'sh qoladi**.
 
 ```bash
