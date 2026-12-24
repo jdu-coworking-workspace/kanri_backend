@@ -1,5 +1,7 @@
+import logging
+
 # pyrefly: ignore [missing-import]
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 
 # pyrefly: ignore [missing-import]
 from pydantic import BaseModel, field_validator
@@ -8,12 +10,14 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy.orm import Session
 
 from src.api.deps import require_admin
-from src.database.session import get_db
+from src.database.session import SessionLocal, get_db
 from src.models.email_log import EmailLog
 from src.models.user import User
 from src.models.work_report import ReportStatus
 from src.services.email_blast_service import get_email_targets, send_blast
 from src.services.work_report_service import WorkReportService
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -102,21 +106,35 @@ def list_email_recipients(
     }
 
 
+def _run_blast_in_background(
+    year: int, month: int, statuses: list[str], subject: str, message: str
+) -> None:
+    db = SessionLocal()
+    try:
+        send_blast(db, year, month, statuses, subject, message)
+    except Exception:
+        logger.exception("Background email blast failed")
+    finally:
+        db.close()
+
+
 @router.post("/send")
 def send_email_blast(
     payload: EmailSendIn,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
-    result = send_blast(
-        db,
+    targets = get_email_targets(db, payload.year, payload.month, payload.statuses)
+    background_tasks.add_task(
+        _run_blast_in_background,
         payload.year,
         payload.month,
         payload.statuses,
         payload.subject,
         payload.message,
     )
-    return {"success": True, "data": result}
+    return {"success": True, "data": {"total": len(targets), "queued": True}}
 
 
 @router.get("/logs")

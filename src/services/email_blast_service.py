@@ -31,12 +31,16 @@ def get_email_targets(
         page=1,
         limit=100_000,
     )
+    seen: set[str] = set()
     targets = []
     for student, report, *_ in result["rows"]:
         if not student.email:
             continue
         if student.work_status == WorkStatus.ON_LEAVE:
             continue
+        if student.email in seen:
+            continue
+        seen.add(student.email)
         status_val = ReportStatus.parse(report.status).value if report else "not_created"
         targets.append(
             {

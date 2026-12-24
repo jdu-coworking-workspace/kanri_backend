@@ -137,6 +137,9 @@ The server will be available at:
 | POST | `/api/v1/students/{id}/copy` | Admin | Copy student |
 | GET | `/api/v1/students/{id}/history` | Auth | Student project history |
 | POST | `/api/v1/uploads/avatar` | Admin | Upload avatar (multipart/form-data) |
+| GET | `/api/v1/email/recipients` | Admin | Preview recipients (`?year=&month=&status=draft&status=not_created`) |
+| POST | `/api/v1/email/send` | Admin | Queue email blast (returns immediately; check `/email/logs`) |
+| GET | `/api/v1/email/logs` | Admin | Email send history (`?year=&month=`) |
 | GET | `/api/v1/users/` | Admin | List users |
 | POST | `/api/v1/users/` | Admin | Create user |
 | PUT | `/api/v1/users/{id}/role` | Admin | Change user role |
